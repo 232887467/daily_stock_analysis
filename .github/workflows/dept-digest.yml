@@ -3,6 +3,7 @@
 # 红线：不含持仓、不含评分、不含买卖点位/操作清单/仓位建议/收益预测；不读决策引擎。
 # 密钥：仅需 QQ_EMAIL_AUTH_CODE 一个仓库 Secret，绝不写入本文件。
 # 自包含：所有逻辑内嵌，不依赖仓库其他文件；纯 HTTP 接口，无需浏览器。
+# 逻辑来源：本机 send_stock_report.py::build_lhb_section_html()（协同买入/方向调整/TOP买卖）
 
 name: 目标营业部动向摘要（仅观察·不进决策链）
 
@@ -22,6 +23,23 @@ jobs:
           TZ: Asia/Shanghai
         run: |
           python3 - <<'PY'
+          # -*- coding: utf-8 -*-
+          """目标营业部动向 + 新闻摘要（信息层，仅观察不进决策链）
+
+          自包含脚本：不依赖本系统任何本地模块、不读持仓、不读决策引擎。
+          数据源全部为东方财富公开 HTTP 接口，可在 GitHub Actions 云端直连运行。
+
+          分析逻辑移植自本机 send_stock_report.py::build_lhb_section_html()：
+          1. 多营业部协同买入：同日同股 ≥2 家目标营业部净买入
+          2. 方向调整预警：同一营业部对某股先净买入、后净卖出
+          3. 各营业部净买入 TOP5 / 净卖出 TOP3（带共买/方向调整标签）
+          4. 公开新闻标题
+
+          红线：只输出公开事实，不做评分、不预测涨跌、不给买卖点位/操作清单/仓位建议/收益预测。
+
+          用法（本地验证）：python build_dept_digest.py
+          输出：dept_digest.txt + 控制台打印
+          """
           import json
           import datetime
           import urllib.request
@@ -33,14 +51,16 @@ jobs:
           DC_API = 'https://datacenter-web.eastmoney.com/api/data/v1/get'
           NEWS_API = 'https://search-api-web.eastmoney.com/search/jsonp'
 
-          # 目标营业部（用户确认：国新北京 / 中信上海分公司 / 瑞平路）
+          # 目标营业部（用户 2026-12-01 确认：国新北京 / 中信上海分公司 / 瑞平路）
           TARGETS = {
               '10485107': '国新北京分公司',
               '10135341': '中信上海分公司',
               '10993987': '上海徐汇区瑞平路',
           }
+          LOOKBACK_DAYS = 45   # 覆盖协同买入/方向调整所需历史（约2个月）
 
-          def get_json(url, params=None, headers=None, timeout=15):
+
+          def _get_json(url, params=None, headers=None, timeout=15):
               h = dict(UA)
               if headers:
                   h.update(headers)
@@ -49,7 +69,9 @@ jobs:
               with urllib.request.urlopen(req, timeout=timeout) as r:
                   return r.read().decode('utf-8', 'ignore')
 
+
           def fetch_ranking_snapshot():
+              """目标营业部在东财近一月排行中的公开字段快照（不做评分）。"""
               params = {
                   'reportName': 'RPT_RATEDEPT_RETURNT_RANKING',
                   'columns': 'ALL', 'pageNumber': 1, 'pageSize': 1000,
@@ -59,7 +81,7 @@ jobs:
               }
               out = {}
               try:
-                  raw = get_json(DC_API, params, {'Referer': 'https://data.eastmoney.com/'})
+                  raw = _get_json(DC_API, params, {'Referer': 'https://data.eastmoney.com/'})
                   data = json.loads(raw)
                   rows = ((data.get('result') or {}).get('data') or [])
                   total = (data.get('result') or {}).get('count', 0)
@@ -68,67 +90,84 @@ jobs:
                       if code in TARGETS:
                           out[code] = row
                   return out, total
-              except Exception as e:
-                  print('排行接口失败:', e)
+              except Exception:
                   return out, 0
 
-          def fetch_dept_moves(code, days=10):
-              params = {
-                  'reportName': 'RPT_OPERATEDEPT_TRADE_DETAILSNEW',
-                  'columns': 'ALL', 'filter': f'(OPERATEDEPT_CODE="{code}")',
-                  'pageNumber': 1, 'pageSize': 100,
-                  'sortColumns': 'TRADE_DATE,SECURITY_CODE', 'sortTypes': '-1,1',
-                  'source': 'WEB', 'client': 'WEB',
-              }
-              try:
-                  raw = get_json(DC_API, params,
-                                 {'Referer': f'https://data.eastmoney.com/stock/lhb/yyb/{code}.html'})
-                  payload = json.loads(raw)
-                  if not payload.get('success'):
-                      return []
-                  rows = ((payload.get('result') or {}).get('data') or [])
-                  recs = []
-                  cutoff = datetime.date.today() - datetime.timedelta(days=days)
-                  for r in rows:
-                      d = str(r.get('TRADE_DATE', ''))[:10]
-                      try:
-                          dt = datetime.date.fromisoformat(d)
-                      except Exception:
-                          continue
-                      if dt < cutoff:
-                          continue
-                      name = str(r.get('SECURITY_NAME_ABBR') or r.get('SECURITY_CODE') or '')
-                      code6 = str(r.get('SECURITY_CODE', ''))
-                      net = r.get('NET_AMT', 0) or 0   # 单位：元
-                      try:
-                          net_w = float(net) / 10000.0
-                      except Exception:
-                          net_w = 0.0
-                      reason = str(r.get('EXPLANATION') or '')
-                      recs.append({'date': d, 'name': name, 'code': code6,
-                                   'net_wan': net_w, 'reason': reason})
-                  # 同股同日多条（不同上榜原因）→ 取净额绝对值最大的一条
-                  seen = {}
-                  for r in recs:
-                      k = (r['code'], r['date'])
-                      if k not in seen or abs(r['net_wan']) > abs(seen[k]['net_wan']):
-                          seen[k] = r
-                  return sorted(seen.values(), key=lambda x: (x['date'], x['code']), reverse=True)
-              except Exception as e:
-                  print('明细接口失败:', code, e)
-                  return []
+
+          def fetch_dept_moves(code, days=LOOKBACK_DAYS):
+              """单个营业部最近上榜动向（明细 API，纯 HTTP，分页拉取）。"""
+              cutoff = datetime.date.today() - datetime.timedelta(days=days)
+              all_recs = []
+              for page in range(1, 7):   # 最多 6 页 ×100 = 600 条
+                  params = {
+                      'reportName': 'RPT_OPERATEDEPT_TRADE_DETAILSNEW',
+                      'columns': 'ALL', 'filter': f'(OPERATEDEPT_CODE="{code}")',
+                      'pageNumber': page, 'pageSize': 100,
+                      'sortColumns': 'TRADE_DATE,SECURITY_CODE', 'sortTypes': '-1,1',
+                      'source': 'WEB', 'client': 'WEB',
+                  }
+                  try:
+                      raw = _get_json(DC_API, params,
+                                      {'Referer': f'https://data.eastmoney.com/stock/lhb/yyb/{code}.html'})
+                      payload = json.loads(raw)
+                      if not payload.get('success'):
+                          break
+                      result = payload.get('result') or {}
+                      rows = result.get('data') or []
+                      if not rows:
+                          break
+                      stop = False
+                      for r in rows:
+                          d = str(r.get('TRADE_DATE', ''))[:10]
+                          try:
+                              dt = datetime.date.fromisoformat(d)
+                          except Exception:
+                              continue
+                          if dt < cutoff:
+                              stop = True
+                              continue
+                          name = str(r.get('SECURITY_NAME_ABBR') or r.get('SECURITY_CODE') or '')
+                          code6 = str(r.get('SECURITY_CODE', ''))
+                          # 明细接口净额字段 NET_AMT（元，带正负号），÷10000=万元
+                          net = r.get('NET_AMT', 0) or 0
+                          buy = r.get('ACT_BUY', 0) or 0
+                          sell = r.get('ACT_SELL', 0) or 0
+                          try:
+                              net_w = float(net) / 10000.0
+                              buy_w = float(buy) / 10000.0
+                              sell_w = float(sell) / 10000.0
+                          except Exception:
+                              net_w = buy_w = sell_w = 0.0
+                          reason = str(r.get('EXPLANATION') or '')
+                          all_recs.append({
+                              'date': d, 'name': name, 'code': code6,
+                              'net': net_w, 'buy': buy_w, 'sell': sell_w, 'reason': reason,
+                          })
+                      if stop or len(rows) < 100:
+                          break
+                  except Exception:
+                      break
+              # 同股同日多条（不同上榜原因）→ 取净额绝对值最大的一条
+              seen = {}
+              for r in all_recs:
+                  k = (r['code'], r['date'])
+                  if k not in seen or abs(r['net']) > abs(seen[k]['net']):
+                      seen[k] = r
+              return list(seen.values())
+
 
           def fetch_news_titles(limit=12):
+              """公开财经新闻标题（8 关键词各取最新，去重，仅标题）。"""
               keywords = ['A股行情', '央行', '证监会', '国务院', '降息降准', 'PMI', 'CPI', 'GDP']
               news, seen = [], set()
               for kw in keywords:
                   try:
-                      params = json.dumps({'uid': '', 'keyword': kw,
-                                           'type': ['cmsArticleWebOld'],
-                                           'pageIndex': 1, 'pageSize': 3, 'extra': ''},
-                                          ensure_ascii=False)
+                      params = json.dumps({
+                          'uid': '', 'keyword': kw, 'type': ['cmsArticleWebOld'],
+                          'pageIndex': 1, 'pageSize': 3, 'extra': ''
+                      }, ensure_ascii=False)
                       url = NEWS_API + '?cb=&param=' + urllib.parse.quote(params, safe='')
-                      raw = get_json(url)
+                      raw = _get_json(url)
                       data = json.loads(raw[raw.find('{'):raw.rfind('}') + 1])
                       arts = ((data.get('result') or {}).get('cmsArticleWebOld')) or []
                       for art in arts:
@@ -142,58 +181,178 @@ jobs:
               news.sort(key=lambda x: x[0], reverse=True)
               return news[:limit]
 
-          def fmt_pct(v):
+
+          def fmt_money(val):
+              """金额格式化：≥1亿显示亿，否则万。"""
+              a = abs(val)
+              if a >= 10000:
+                  return f'{a/10000:.2f}亿'
+              return f'{a:.0f}万'
+
+
+          def date_label(d, today, yesterday):
+              if d == today:
+                  return d + '（今日）'
+              if d == yesterday:
+                  return d + '（昨日）'
+              return d
+
+
+          def build_digest():
+              today = datetime.date.today()
+              today_s = today.strftime('%Y-%m-%d')
+              yest_s = (today - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+
+              lines = [
+                  f'【目标营业部动向 + 信息摘要 {today_s}】',
+                  '（仅公开信息汇总·观察用；不进决策链，不构成投资建议）', '',
+              ]
+
+              # ── 一、榜单字段快照 ──
+              lines += ['一、目标营业部 · 东财近一月排行公开字段', '']
+              snap, total = fetch_ranking_snapshot()
+              lines.append(f'全市场营业部 {total} 家；以下仅列当前关注的 3 家（描述性统计，非可交易胜率）：')
+              for code, name in TARGETS.items():
+                  row = snap.get(code)
+                  if not row:
+                      lines.append(f'- {name}：本期榜单未取到该席位数据（接口返回，不编造）')
+                      continue
+                  times = row.get('TOTAL_BUYER_SALESTIMES_1DAY', '—')
+                  d1 = _fmt_pct(row.get('RISE_PROBABILITY_1DAY'))
+                  d3 = _fmt_pct(row.get('RISE_PROBABILITY_3DAY'))
+                  d5 = _fmt_pct(row.get('RISE_PROBABILITY_5DAY'))
+                  lines.append(f'- {name}：近月上榜 {times} 次 | 上榜后1日 {d1} / 3日 {d3} / 5日 {d5}')
+              lines.append('口径：概率为「相对上榜日收盘」的描述性统计，含T+1涨停买不进的涨幅，不代表可交易胜率。')
+              lines.append('')
+
+              # ── 抓取三家明细（分页，约45天）──
+              dept_data = {}
+              for code, name in TARGETS.items():
+                  dept_data[code] = {'name': name, 'records': fetch_dept_moves(code, days=LOOKBACK_DAYS)}
+
+              # ── 二、多营业部协同买入（同日同股 ≥2 家净买入）──
+              lines += ['二、🔥 多营业部协同买入（同日同股 ≥2 家净买入）', '']
+              code_date_map = {}   # (code,date) -> {dept_code: net}
+              name_map = {}
+              for dcode, info in dept_data.items():
+                  for r in info['records']:
+                      name_map[r['code']] = r['name']
+                      if r['net'] > 0:
+                          key = (r['code'], r['date'])
+                          code_date_map.setdefault(key, {})[dcode] = r['net']
+              co_buy = []
+              for (code, date), depts in code_date_map.items():
+                  if len(depts) >= 2:
+                      co_buy.append({'code': code, 'name': name_map.get(code, code),
+                                     'date': date, 'depts': depts})
+              co_buy.sort(key=lambda x: x['date'], reverse=True)
+              co_buy_codes = set(x['code'] for x in co_buy)
+              if co_buy:
+                  for item in co_buy[:6]:
+                      lbl = date_label(item['date'], today_s, yest_s)
+                      parts = ' + '.join(
+                          f'{TARGETS.get(d, d)} {fmt_money(n)}'
+                          for d, n in sorted(item['depts'].items(), key=lambda x: -x[1])
+                      )
+                      lines.append(f"• {item['name']}({item['code']})  {lbl}")
+                      lines.append(f"    {parts}")
+              else:
+                  lines.append('  本期无协同买入记录')
+              lines.append('')
+
+              # ── 三、方向调整预警（同一营业部：先买后卖）──
+              lines += ['三、⚠️ 方向调整预警（同一营业部由净买入转净卖出）', '']
+              reversals = []
+              for dcode, info in dept_data.items():
+                  by_code = {}
+                  for r in info['records']:
+                      by_code.setdefault(r['code'], []).append(r)
+                  for code, recs in by_code.items():
+                      recs_sorted = sorted(recs, key=lambda x: x['date'])
+                      last_buy = last_sell = None
+                      for r in recs_sorted:
+                          if r['net'] > 0:
+                              last_buy = (r['date'], r['net'])
+                          if r['net'] < 0:
+                              last_sell = (r['date'], r['net'])
+                      if last_buy and last_sell and last_sell[0] > last_buy[0]:
+                          reversals.append({
+                              'dept': dcode, 'code': code,
+                              'name': name_map.get(code, code),
+                              'buy_date': last_buy[0], 'buy_net': last_buy[1],
+                              'sell_date': last_sell[0], 'sell_net': last_sell[1],
+                          })
+              reversals.sort(key=lambda x: x['sell_date'], reverse=True)
+              reversal_codes = set(x['code'] for x in reversals)
+              if reversals:
+                  for item in reversals[:6]:
+                      b = date_label(item['buy_date'], today_s, yest_s)
+                      s = date_label(item['sell_date'], today_s, yest_s)
+                      lines.append(f"• {item['name']}({item['code']})  {TARGETS.get(item['dept'], item['dept'])}")
+                      lines.append(f"    {b} 净买入 +{fmt_money(item['buy_net'])}  →  {s} 净卖出 -{fmt_money(item['sell_net'])}")
+              else:
+                  lines.append('  本期无方向调整记录')
+              lines.append('')
+
+              # ── 四、各营业部近期动态（TOP买5 / TOP卖3）──
+              lines += ['四、📊 营业部近期动态（最新交易日 TOP 买卖）', '']
+              for dcode, info in dept_data.items():
+                  recs = info['records']
+                  lines.append(f"【{info['name']}营业部】")
+                  all_dates = sorted(set(r['date'] for r in recs if r['date']), reverse=True)
+                  if not all_dates:
+                      lines.append('  近45天暂无数据')
+                      lines.append('')
+                      continue
+                  latest = all_dates[0]
+                  shown = [r for r in recs if r['date'] == latest]
+                  buys = sorted([r for r in shown if r['net'] > 0], key=lambda x: x['net'], reverse=True)
+                  sells = sorted([r for r in shown if r['net'] < 0], key=lambda x: x['net'])
+                  lines.append(f'  ▲ 净买入 TOP{min(5,len(buys))}（{latest}）')
+                  for r in buys[:5]:
+                      tag = '[共买]' if r['code'] in co_buy_codes else ''
+                      reason = r['reason'][:22] if r['reason'] else '—'
+                      lines.append(f"    {r['name']}{tag}({r['code']}) +{fmt_money(r['net'])} | 买{fmt_money(r['buy'])} | {reason}")
+                  if not buys:
+                      lines.append('    无净买入记录')
+                  lines.append(f'  ▼ 净卖出 TOP{min(3,len(sells))}')
+                  for r in sells[:3]:
+                      tag = '[方向调整]' if r['code'] in reversal_codes else ''
+                      reason = r['reason'][:22] if r['reason'] else '—'
+                      lines.append(f"    {r['name']}{tag}({r['code']}) -{fmt_money(r['net'])} | 卖{fmt_money(r['sell'])} | {reason}")
+                  if not sells:
+                      lines.append('    无净卖出记录')
+                  lines.append('')
+
+              # ── 五、新闻标题 ──
+              lines += ['五、公开财经新闻标题（仅标题，不解读）', '']
+              news = fetch_news_titles()
+              if news:
+                  for i, (t, title) in enumerate(news, 1):
+                      lines.append(f'{i}. {title}')
+              else:
+                  lines.append('未获取到新闻标题（数据源不可用，不编造）')
+              lines += [
+                  '',
+                  '风险口径：本摘要仅为公开信息汇总，不构成投资建议；协同买入与方向调整均为',
+                  '公开数据的客观描述，不代表买入信号或涨跌预测；不含评分、买卖点位、操作',
+                  '清单、仓位建议、收益预测；买卖决策由本人自行作出。',
+              ]
+              return '\n'.join(lines)
+
+
+          def _fmt_pct(v):
               try:
                   return f'{float(v):.2f}%'
               except Exception:
                   return '—'
+          
+          _text = build_digest()
+          open('digest.txt', 'w', encoding='utf-8').write(_text)
+          print('营业部动向摘要生成完成，字符数:', len(_text))
 
-          today = datetime.date.today().strftime('%Y-%m-%d')
-          lines = [
-              f'【目标营业部动向 + 信息摘要 {today}】',
-              '（仅公开信息汇总·观察用；不进决策链，不构成投资建议）', '',
-              '一、目标营业部 · 东财近一月排行公开字段', '',
-          ]
-          snap, total = fetch_ranking_snapshot()
-          lines.append(f'全市场营业部 {total} 家；以下仅列当前关注的 3 家（描述性统计，非可交易胜率）：')
-          for code, name in TARGETS.items():
-              row = snap.get(code)
-              if not row:
-                  lines.append(f'- {name}：本期榜单未取到该席位数据（接口返回，不编造）')
-                  continue
-              times = row.get('TOTAL_BUYER_SALESTIMES_1DAY', '—')
-              d1 = fmt_pct(row.get('RISE_PROBABILITY_1DAY'))
-              d3 = fmt_pct(row.get('RISE_PROBABILITY_3DAY'))
-              d5 = fmt_pct(row.get('RISE_PROBABILITY_5DAY'))
-              lines.append(f'- {name}：近月上榜 {times} 次 | 上榜后1日 {d1} / 3日 {d3} / 5日 {d5}')
-          lines.append('口径：概率为「相对上榜日收盘」的描述性统计，含T+1涨停买不进的涨幅，不代表可交易胜率。')
-          lines.append('')
-          lines += ['二、目标营业部 · 最近 10 天上榜动向（公开明细）', '']
-          for code, name in TARGETS.items():
-              recs = fetch_dept_moves(code, days=10)
-              lines.append(f'【{name}】近10天 {len(recs)} 条')
-              if not recs:
-                  lines.append('  本期无上榜记录或接口未返回')
-              for r in recs[:12]:
-                  net = r['net_wan']
-                  side = '净买入' if net > 0 else ('净卖出' if net < 0 else '持平')
-                  reason = r['reason'][:30] if r['reason'] else '—'
-                  lines.append(f"  {r['date']} {r['name']}({r['code']}) {side}{abs(net):,.0f}万 | {reason}")
-              lines.append('')
-          lines += ['三、公开财经新闻标题（仅标题，不解读）', '']
-          news = fetch_news_titles()
-          if news:
-              for i, (t, title) in enumerate(news, 1):
-                  lines.append(f'{i}. {title}')
-          else:
-              lines.append('未获取到新闻标题（数据源不可用，不编造）')
-          lines += ['', '风险口径：本摘要仅为公开信息汇总，不构成投资建议；',
-                    '不含评分、买卖点位、操作清单、仓位建议、收益预测；',
-                    '买卖决策由本人自行作出。']
-
-          open('digest.txt', 'w', encoding='utf-8').write('\n'.join(lines))
-          print('营业部动向摘要生成完成，字符数:', len('\n'.join(lines)))
           PY
+          python3 -c "import shutil; shutil.copy('digest.txt','digest_body.txt')"
 
       - name: QQ邮箱发送摘要
         env:
