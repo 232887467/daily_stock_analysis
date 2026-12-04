@@ -1,48 +1,59 @@
-name: 股票决策报告（公开版·去持仓）
+name: Network Smoke
 
 on:
   schedule:
-    - cron: '30 1 * * 1-5'    # UTC 01:30 = 北京工作日 09:30（早盘）
-    - cron: '20 3 * * 1-5'    # UTC 03:20 = 北京工作日 11:20（早盘尾）
-    - cron: '30 6 * * 1-5'    # UTC 06:30 = 北京工作日 14:30（午盘）
-    - cron: '0 10 * * 1-5'    # UTC 10:00 = 北京工作日 18:00（盘后）
-    - cron: '45 9 * * 1-5'    # [临时验证] UTC 09:45 = 北京工作日 17:45，验证后删除
-    - cron: '55 9 * * 1-5'    # [临时验证·保险] UTC 09:55 = 北京工作日 17:55，验证后删除
+    - cron: '0 2 * * 1-5'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: network-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  decision-report:
+  smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: stock-decision-report
-      cancel-in-progress: false
     steps:
-      - name: 随机延迟（避开整点拥堵）
-        run: sleep $((RANDOM % 60))
-      - name: 生成并发送决策报告（公开版·去持仓）
-        env:
-          TZ: Asia/Shanghai
-          AUTH_CODE: ${{ secrets.QQ_EMAIL_AUTH_CODE }}
+      - name: 📥 Checkout
+        uses: actions/checkout@v5
+
+      - name: 🐍 Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: ⚡ Setup uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
+
+      - name: 📦 Install dependencies
         run: |
-          python3 - <<'PY'
-          import urllib.request
-          url = "https://raw.githubusercontent.com/232887467/daily_stock_analysis/b2ccf44537c8c7a342c188cd5f44184e6a80992c/.github/workflows/decision-report.yml"
-          txt = urllib.request.urlopen(url, timeout=60).read().decode("utf-8").replace("\r\n", "\n")
-          marker = "python3 - <<'PY'\n"
-          s = txt.index(marker) + len(marker)
-          e = txt.index("\n          PY", s)
-          body = txt[s:e]
-          lines = [l[10:] if l.startswith("          ") else l for l in body.split("\n")]
-          code = "\n".join(lines)
-          # 补丁：qt.gtimg.cn 返回 GBK，用 UTF-8 解码会吞掉一个 ~ 分隔符导致字段左移一位
-          # （兴欣新材曾把「昨收 33.06 / 当日最高 32.40」当成「现价 / 涨跌幅」）
-          old = 'return r.read().decode("utf-8", "ignore")'
-          new = 'return r.read().decode("gbk" if "qt.gtimg.cn" in url else "utf-8", "ignore")'
-          if old in code and new not in code:
-              code = code.replace(old, new, 1)
-              print("patched gbk decode")
-          open("cloud_decision_report.py", "w", encoding="utf-8").write(code)
-          print("restored", len(code), "chars")
-          PY
-          python3 cloud_decision_report.py
+          uv pip install --system -r requirements.txt
+          uv pip install --system pytest
+
+      - name: 🌐 Run pytest network smoke (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m pytest -m network -q | tee pytest-network.log
+
+      - name: 🚀 Run quick smoke (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./scripts/test.sh quick --no-notify | tee quick-smoke.log
+
+      - name: 📤 Upload smoke logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          retention-days: 7
+          name: network-smoke-logs-${{ github.run_number }}
+          path: |
+            pytest-network.log
+            quick-smoke.log
+          if-no-files-found: ignore
