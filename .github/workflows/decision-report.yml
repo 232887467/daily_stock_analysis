@@ -40,7 +40,7 @@ jobs:
             5. 🎯 今日市场情绪      —— 涨停题材 push2ex + 涨跌家数
             6. 🔥 板块风向          —— 板块涨幅榜（clist 优先，ulist.np 兜底）
             7. 📰 隔夜要闻回顾      —— search-api 新闻标题
-            8. 📊 营业部近期动态    —— 协同买入 / 方向调整 / TOP买卖 / 相对强弱
+            8. 📊 营业部近期动态    —— 协同买入 / 方向调整 / TOP买卖 / 个股区间表现（介入价→现价）
 
           用法：
               python cloud_decision_report.py            # 生成 report.html（不发包）
@@ -510,6 +510,70 @@ jobs:
               return None, None
 
 
+          # ---------------------------------------------------------------- 个股区间表现（轻量）
+          # 只取个股日K（不复权收盘），不请求板块/大盘接口，避免云端 runner 超时。
+          # 与本地 dept_strength.analyze_stock_only_batch() 同一口径：对齐用户看到的当时价格。
+          _KL_CACHE = {}
+
+
+          def fetch_kline(code, days=60):
+              """腾讯日K（不复权收盘）：返回 {date: close}，失败返回 {}。纯标准库。"""
+              if not code or len(code) != 6:
+                  return {}
+              mkt = "sh" if code[:1] in ("5", "6", "9") else ("bj" if code[:1] == "4" else "sz")
+              sym = f"{mkt}{code}"
+              if sym in _KL_CACHE:
+                  return _KL_CACHE[sym]
+              url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + \
+                    urllib.parse.quote(f"{sym},day,,,{days},")
+              out = {}
+              try:
+                  j = _get_json(url, timeout=10)
+                  data = (j.get("data") or {}).get(sym) or {}
+                  arr = data.get("day") or data.get("qfqday") or []
+                  for row in arr:
+                      if len(row) >= 3:
+                          out[str(row[0])] = _num(row[2])
+              except Exception:
+                  pass
+              # 盘中补齐当日：腾讯日K在盘中只到上一交易日，实时快照 parts[30] 形如 20261204103000。
+              # 不补会把"现价"显示成上一交易日收盘，与本地实时口径不一致。
+              try:
+                  txt = _get(f"https://qt.gtimg.cn/q={sym}", timeout=10)
+                  txt = txt.encode("latin-1", "ignore").decode("gbk", "ignore")
+                  parts = txt.split("~")
+                  if len(parts) > 32:
+                      stamp = parts[30][:8]
+                      today = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}" if len(stamp) >= 8 else ""
+                      price = _num(parts[3])
+                      if price > 0 and today and (not out or today > max(out)):
+                          out[today] = price
+              except Exception:
+                  pass
+              _KL_CACHE[sym] = out   # 空结果也缓存，避免同一次生成重复打接口
+              return out
+
+
+          def interval_perf(code, entry_date):
+              """介入价→现价（N个交易日）+ 个股区间涨幅；只取个股日K，不取板块/大盘。"""
+              kl = fetch_kline(code)
+              if not kl or not entry_date:
+                  return None
+              ds = sorted(kl)
+              ed = next((d for d in reversed(ds) if d <= entry_date), None)
+              if ed is None:
+                  return None
+              cd = ds[-1]
+              ep, cp = kl[ed], kl[cd]
+              if not ep:
+                  return None
+              return {
+                  "entry_price": ep, "cur_price": cp,
+                  "days": sum(1 for d in ds if ed < d <= cd),
+                  "stock_chg": (cp - ep) / ep * 100.0,
+              }
+
+
           # ---------------------------------------------------------------- HTML 报告
           def build_html(ctx):
               today = ctx["today"]
@@ -523,6 +587,14 @@ jobs:
 
               def cls(v):
                   return "up" if v > 0 else ("down" if v < 0 else "flat")
+
+              def perf_html(code, date):
+                  """营业部动态个股卡片：介入价→现价（N个交易日）+ 个股涨跌，取不到则空。"""
+                  p = interval_perf(code, date)
+                  if not p or not p.get("cur_price"):
+                      return ''
+                  return (f"介入价 {p['entry_price']:.2f} → 现价 {p['cur_price']:.2f} "
+                          f"（{p['days']}个交易日）<br>个股 {_pct(p['stock_chg'])}")
 
               # 市场温度（描述性，仅当日风险环境，不预测涨跌）
               avg_idx = sum(x["pct"] for x in idx) / len(idx) if idx else 0.0
@@ -692,7 +764,9 @@ jobs:
                   h.append("<ul>")
                   for (code, date), dm in co[:6]:
                       parts = " + ".join(f"{n} {_fmt_money(v)}" for n, v in sorted(dm.items(), key=lambda x: -x[1]))
-                      h.append(f"<li>{html.escape(code)} · {_date_label(date,today_s,yest_s)}：{html.escape(parts)}</li>")
+                      perf = perf_html(code, date)
+                      perf_s = f"<div class='note'>{perf}</div>" if perf else ""
+                      h.append(f"<li>{html.escape(code)} · {_date_label(date,today_s,yest_s)}：{html.escape(parts)}{perf_s}</li>")
                   h.append("</ul>")
               else:
                   h.append("<div class='note'>本期无协同买入记录。</div>")
@@ -711,18 +785,20 @@ jobs:
                   shown = [r for r in recs if r["date"] == latest]
                   buys = sorted([r for r in shown if r["net"] > 0], key=lambda x: -x["net"])[:5]
                   sells = sorted([r for r in shown if r["net"] < 0], key=lambda x: x["net"])[:3]
-                  h.append(f"<table><tr><th>▲ 净买入 TOP（{latest}）</th><th>金额</th><th>现价/涨跌</th></tr>")
+                  h.append(f"<table><tr><th>▲ 净买入 TOP（{latest}）</th><th>金额</th><th>现价/涨跌</th><th>介入价→现价（区间）</th></tr>")
                   for r in buys:
                       px, chg = fetch_price(r["code"])
                       pc = f"{px:.2f} <span class='{cls(chg)}'>{_pct(chg)}</span>" if px else "—"
+                      perf = perf_html(r["code"], r["date"]) or "—"
                       h.append(f"<tr><td>{html.escape(r['name'])}({r['code']})</td>"
-                               f"<td class='up'>+{_fmt_money(r['net'])}</td><td>{pc}</td></tr>")
+                               f"<td class='up'>+{_fmt_money(r['net'])}</td><td>{pc}</td><td>{perf}</td></tr>")
                   h.append("</table>")
                   if sells:
-                      h.append("<table><tr><th>▼ 净卖出 TOP</th><th>金额</th></tr>")
+                      h.append("<table><tr><th>▼ 净卖出 TOP</th><th>金额</th><th>介入价→现价（区间）</th></tr>")
                       for r in sells:
+                          perf = perf_html(r["code"], r["date"]) or "—"
                           h.append(f"<tr><td>{html.escape(r['name'])}({r['code']})</td>"
-                                   f"<td class='down'>-{_fmt_money(abs(r['net']))}</td></tr>")
+                                   f"<td class='down'>-{_fmt_money(abs(r['net']))}</td><td>{perf}</td></tr>")
                       h.append("</table>")
                   h.append("</div>")
               h.append("<div class='note'>介入价为上榜当日收盘，非 T+1 可成交价；个股涨跌为公开行情描述，"
