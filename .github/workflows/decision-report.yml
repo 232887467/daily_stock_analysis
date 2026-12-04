@@ -392,24 +392,35 @@ jobs:
                   return True
 
               full = [x for x in items if ok(x)]
-              cand = []
+              # 剔除通道/指定席位
+              pool = []
               for x in full:
                   name = str(x.get("OPERATEDEPT_NAME") or "")
                   if _excluded_reason(name):
                       continue
-                  times = int(_num(x.get("TOTAL_BUYER_SALESTIMES_1DAY"), 0) or 0)
-                  if times < MIN_TIMES:
-                      continue
-                  cand.append({"code": str(x.get("OPERATEDEPT_CODE", "")),
+                  pool.append({"code": str(x.get("OPERATEDEPT_CODE", "")),
                                "name": short_name(name), "full_name": name,
-                               "times": times, "row": x,
-                               "min_period_n": _min_period_n(x)})
+                               "times": int(_num(x.get("TOTAL_BUYER_SALESTIMES_1DAY"), 0) or 0),
+                               "row": x, "min_period_n": _min_period_n(x)})
+              # 次数门槛自适应：优先 MIN_TIMES，不足则逐级放宽，保证面板不为空
+              # （东财排行数据每日波动，固定 10 次门槛可能一天都凑不够 → 报告缺板块）
+              cand = [c for c in pool if c["times"] >= MIN_TIMES]
+              relaxed = False
+              if not cand:
+                  for floor in (5, 3, 1):
+                      cand = [c for c in pool if c["times"] >= floor]
+                      if cand:
+                          relaxed = True
+                          break
+                  if not cand:
+                      cand = pool[:]
+                      relaxed = True
               baseline = _compute_baseline(cand)
               max_times = max([c["times"] for c in cand] + [ACT_LOG_BASE])
               for c in cand:
                   c["score"] = _score_one(c["row"], baseline, max_times)
               cand.sort(key=lambda x: (-x["times"], -x["score"]))
-              return cand[:TOP_N], len(full), len(cand)
+              return cand[:TOP_N], len(full), len(cand), relaxed
 
 
           # ---------------------------------------------------------------- 营业部明细
@@ -872,8 +883,9 @@ jobs:
               print(f"    OK {len(news)} 条")
               print("  [5/8] 营业部排行 + 选择…")
               items = fetch_ranking()
-              depts, full_count, cand_count = select_departments(items)
-              print(f"    排行 {len(items)} 家 → 全正+概率达标 {full_count} → 候选 {cand_count} → 前五 {len(depts)}")
+              depts, full_count, cand_count, relaxed = select_departments(items)
+              print(f"    排行 {len(items)} 家 → 全正+概率达标 {full_count} → 候选 {cand_count} → 前五 {len(depts)}"
+                    + ("（次数门槛已放宽）" if relaxed else ""))
               print("  [6/8] 营业部明细…")
               dept_data = {}
               for d in depts:
