@@ -1,4 +1,4 @@
-# 股票决策报告（公开版 · 去持仓）· 工作日 18:17 北京时间自动发信
+# 股票决策报告（公开版 · 去持仓）· 工作日 09:30 / 11:20 / 14:30 / 18:00 北京时间四时段自动发信
 # 抓东方财富公开数据 → 生成完整决策报告 HTML → QQ 邮箱自寄。
 # 红线：不含持仓、不含评分/买卖点位/操作清单/仓位建议/收益预测；不读本地决策引擎。
 # 概率字段标注「描述性统计、非可交易胜率」。营业所选前三仅作候选池排序，不产生买入信号。
@@ -8,7 +8,10 @@ name: 股票决策报告（公开版·去持仓）
 
 on:
   schedule:
-    - cron: '17 10 * * 1-5'   # UTC 10:17 = 北京时间工作日 18:17（避开整点排队）
+    - cron: '30 1 * * 1-5'    # UTC 01:30 = 北京工作日 09:30（早盘）
+    - cron: '20 3 * * 1-5'    # UTC 03:20 = 北京工作日 11:20（早盘尾）
+    - cron: '30 6 * * 1-5'    # UTC 06:30 = 北京工作日 14:30（午盘）
+    - cron: '0 10 * * 1-5'    # UTC 10:00 = 北京工作日 18:00（盘后）
   workflow_dispatch:         # 允许手动测试
 
 jobs:
@@ -751,6 +754,12 @@ jobs:
               # 8. 营业部近期动态
               h.append("<div class='sec'><h2>📊 营业部近期动态</h2>")
               today_s, yest_s = today, (datetime.date.today() - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+              # 代码→名称映射：协同买入事件只有代码，股票名从营业部明细记录里补
+              code_name = {}
+              for d in depts:
+                  for r in dept_data.get(d["code"], []):
+                      if r.get("code") and r.get("name"):
+                          code_name.setdefault(r["code"], r["name"])
               # 协同买入
               h.append("<h3>🔥 多营业部协同买入（同日同股 ≥2 家净买入）</h3>")
               cmap = {}
@@ -766,7 +775,9 @@ jobs:
                       parts = " + ".join(f"{n} {_fmt_money(v)}" for n, v in sorted(dm.items(), key=lambda x: -x[1]))
                       perf = perf_html(code, date)
                       perf_s = f"<div class='note'>{perf}</div>" if perf else ""
-                      h.append(f"<li>{html.escape(code)} · {_date_label(date,today_s,yest_s)}：{html.escape(parts)}{perf_s}</li>")
+                      nm = code_name.get(code, "")
+                      label = f"{html.escape(nm)}（{html.escape(code)}）" if nm else html.escape(code)
+                      h.append(f"<li>{label} · {_date_label(date,today_s,yest_s)}：{html.escape(parts)}{perf_s}</li>")
                   h.append("</ul>")
               else:
                   h.append("<div class='note'>本期无协同买入记录。</div>")
@@ -875,7 +886,11 @@ jobs:
                   if not code:
                       raise SystemExit("未设置 AUTH_CODE 环境变量，无法发信")
                   msg = EmailMessage()
-                  msg["Subject"] = f"【股票决策报告·公开版】{today}（仅观察·非投资建议）"
+                  # 四时段自动发信：主题带时段标识，便于收件箱区分四个时点
+                  hh = now.hour
+                  slot = ("早盘" if hh < 11 else ("早盘尾" if hh < 12
+                          else ("午盘" if hh < 15 else "盘后")))
+                  msg["Subject"] = f"【股票决策报告·公开版·{slot}】{today}（仅观察·非投资建议）"
                   msg["From"] = "232887467@qq.com"
                   msg["To"] = "232887467@qq.com"
                   msg.set_content("本报告为 HTML，请用支持 HTML 的邮件客户端查看。")
