@@ -1,7 +1,7 @@
 # 股票决策报告（公开版 · 去持仓）· 工作日 09:30 / 11:20 / 14:30 / 18:00 北京时间四时段自动发信
 # 抓东方财富公开数据 → 生成完整决策报告 HTML → QQ 邮箱自寄。
 # 红线：不含持仓、不含评分/买卖点位/操作清单/仓位建议/收益预测；不读本地决策引擎。
-# 概率字段标注「描述性统计、非可交易胜率」。营业所选前三仅作候选池排序，不产生买入信号。
+# 概率字段标注「描述性统计、非可交易胜率」。营业所选前五仅作候选池排序，不产生买入信号。
 # 密钥：仅需 QQ_EMAIL_AUTH_CODE 一个仓库 Secret。自包含：逻辑内嵌，不依赖仓库其他文件。
 
 name: 股票决策报告（公开版·去持仓）
@@ -38,7 +38,7 @@ jobs:
           板块（全部公开数据可复现）：
             1. 市场温度与仓位纪律   —— 大盘指数 + 板块广度 + 涨停情绪 + 量能
             2. 数据健康度           —— 各接口成功/缺失如实标注
-            3. 目标营业部选择依据   —— 五周期全正 → 剔通道 → 按上榜次数取前三（仅标注不剔除）
+            3. 目标营业部选择依据   —— 五周期全正+概率全>50%+上榜≥10次 → 剔通道 → 按次数取前五
             4. 📊 大盘指数          —— push2 ulist.np
             5. 🎯 今日市场情绪      —— 涨停题材 push2ex + 涨跌家数
             6. 🔥 板块风向          —— 板块涨幅榜（clist 优先，ulist.np 兜底）
@@ -79,8 +79,9 @@ jobs:
           EXCLUDE_KEYWORDS = ("深股通", "沪股通", "机构专用", "非营业场所", "营业总部")
           EXCLUDE_EXACT = ("国泰海通",)
           USER_EXCLUDE_KEYWORDS = ("太华路", "西大街")   # 用户指定永久剔除（2026-12-01）
-          MIN_TIMES = 0                # 旧活跃门槛已停用（0=不过滤），与本地一致
-          TOP_N = 3                    # 严格当期前三，不做滞回
+          MIN_TIMES = 10               # 近一月上榜次数下限（2026-12-04 重启，与本地一致）
+          TOP_N = 5                    # 目标营业部数量（2026-12-04 前五，不足取实际）
+          PROB_THRESHOLD = 50.0        # 五周期上涨概率门槛（全部 > 50%）
           KEEP_MARGIN = 0
           # 分数只作「上榜次数并列」时的稳定次级键，不参与主入选排序（与本地一致）
           PERIOD_WEIGHTS = (("1DAY", 0.30), ("2DAY", 0.20), ("3DAY", 0.20),
@@ -362,16 +363,21 @@ jobs:
 
 
           def select_departments(items):
-              """五周期全正 → 剔通道/用户指定席位 → 按上榜次数降序取前三。
-              与本地 department_selector.analyze() 回退版逐项一致：
-                · 不设活跃次数门槛（MIN_TIMES=0）
-                · 严格当期前三、不做滞回
+              """五周期全正 + 概率全>50% + 上榜≥10次 → 剔通道/用户指定 → 按次数降序取前五。
+              与本地 department_selector.analyze() 逐项一致（2026-12-04 新口径）：
+                · 硬门槛：五周期平均涨幅全正 + 五周期上涨概率全部 > 50%
+                · 近一月上榜次数 ≥ 10（样本量下限，避免 1–2 次 100% 假象）
+                · 严格当期前五（不足取实际）、不做滞回
                 · score 只在次数并列时作次级键
                 · 行为特征仅标注，绝不剔除
               """
               def ok(x):
-                  return all(_num(x.get("AVERAGE_INCREASE_" + k), None) is not None
-                             and _num(x.get("AVERAGE_INCREASE_" + k)) > 0 for k in PERIOD_KEYS)
+                  for k in PERIOD_KEYS:
+                      inc = _num(x.get("AVERAGE_INCREASE_" + k), None)
+                      prob = _num(x.get("RISE_PROBABILITY_" + k), None)
+                      if inc is None or inc <= 0 or prob is None or prob <= PROB_THRESHOLD:
+                          return False
+                  return True
 
               full = [x for x in items if ok(x)]
               cand = []
@@ -663,8 +669,8 @@ jobs:
 
               # 3. 目标营业部
               h.append("<div class='sec' style='border-left-color:#cf1322'><h2>🎯 目标营业部选择依据</h2>")
-              h.append(f"<div>实时排行 → 五周期（1/2/3/5/10日）平均涨幅<b>全正</b>（{ctx['full_count']} 家）"
-                       "→ 剔通道/汇总/用户指定席位 → 按近月上榜次数降序取前三"
+              h.append(f"<div>实时排行 → 五周期（1/2/3/5/10日）平均涨幅<b>全正</b> + 上涨概率<b>全>50%</b>（{ctx['full_count']} 家）"
+                       "→ 近月上榜<b>≥10次</b> → 剔通道/汇总/用户指定席位 → 按上榜次数降序取前五（不足取实际）"
                        "（次数并列时以复核分数为次级键；不设次数门槛、不做滞回）。</div>")
               if depts:
                   h.append("<table><tr><th>营业部</th><th>近月上榜</th><th>1日</th><th>3日</th><th>5日</th>"
@@ -851,7 +857,7 @@ jobs:
               print("  [5/8] 营业部排行 + 选择…")
               items = fetch_ranking()
               depts, full_count, cand_count = select_departments(items)
-              print(f"    排行 {len(items)} 家 → 全正 {full_count} → 候选 {cand_count} → 前三 {len(depts)}")
+              print(f"    排行 {len(items)} 家 → 全正+概率达标 {full_count} → 候选 {cand_count} → 前五 {len(depts)}")
               print("  [6/8] 营业部明细…")
               dept_data = {}
               for d in depts:
