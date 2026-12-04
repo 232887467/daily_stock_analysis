@@ -22,13 +22,14 @@ jobs:
           python3 - <<'PY'
           import urllib.request
           url = "https://raw.githubusercontent.com/232887467/daily_stock_analysis/b2ccf44537c8c7a342c188cd5f44184e6a80992c/.github/workflows/decision-report.yml"
-          txt = urllib.request.urlopen(url, timeout=30).read().decode("utf-8")
+          txt = urllib.request.urlopen(url, timeout=60).read().decode("utf-8").replace("\r\n", "\n")
           marker = "python3 - <<'PY'\n"
           start = txt.index(marker) + len(marker)
           end = txt.index("\n          PY", start)
           body = txt[start:end]
           lines = [l[10:] if l.startswith("          ") else l for l in body.split("\n")]
-          open("cloud_decision_report.py", "w", encoding="utf-8").write("\n".join(lines))
-          print("restored", len("\n".join(lines)), "chars")
+          code = "\n".join(lines)
+          open("cloud_decision_report.py", "w", encoding="utf-8").write(code)
+          print("restored", len(code), "chars")
           PY
           python3 cloud_decision_report.py
