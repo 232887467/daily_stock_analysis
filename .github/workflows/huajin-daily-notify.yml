@@ -1,1 +1,97 @@
-IyDljY7mmYvljLvnvo4gwrcg5q+P5pel5Lu75Yqh6ISx5pWP5rGH5oC75Y+R5L+h77yIR2l0SHViIEFjdGlvbnPvvIkKIyDku4Ugd29ya2Zsb3dfZGlzcGF0Y2gg6Kem5Y+R77yM55Sx5pys5Zyw6LCD5bqm5Zmo6YCa6L+HIGRpc3BhdGNoIEFQSSDkvKDlhaXohLHmlY/msYfmgLvjgIIKIyDimqAg5LuT5bqT5Li6IFBVQkxJQ++8mmlucHV0cyDkvJrlh7rnjrDlnKjlhazlvIDnmoQgcnVuIOiusOW9leS4re+8jOS4peemgeS8oOWFpemhvuWuouWnk+WQjS/nlLXor50v5qGj5qGI57yW5Y+344CCCiMgICDlj6rlhYHorrjkvKDvvJrml6XmnJ/jgIHmlbDlrZfjgIFLUEnjgIHnirbmgIHor43jgIHplJnor6/nsbvliKvvvIjkuI3lkKvku7vkvZXkuKrkurrkv6Hmga/vvInjgIIKbmFtZTog5Y2O5pmL5Yy7576OIMK3IOavj+aXpeS7u+WKoeaxh+aAu++8iOiEseaVj++8iQoKb246CiAgd29ya2Zsb3dfZGlzcGF0Y2g6CiAgICBpbnB1dHM6CiAgICAgIHJlcG9ydF9kYXRlOgogICAgICAgIGRlc2NyaXB0aW9uOiAn5pWw5o2u5pel5pyfIFlZWVktTU0tREQnCiAgICAgICAgcmVxdWlyZWQ6IHRydWUKICAgICAgICB0eXBlOiBzdHJpbmcKICAgICAgam9iX25hbWU6CiAgICAgICAgZGVzY3JpcHRpb246ICfku7vliqHlkI0gZGFpbHlfaW5jcmVtZW50IC8gZGFpbHlfc3RhZmYnCiAgICAgICAgcmVxdWlyZWQ6IHRydWUKICAgICAgICB0eXBlOiBzdHJpbmcKICAgICAgc3RhdHVzOgogICAgICAgIGRlc2NyaXB0aW9uOiAnU1VDQ0VTUyAvIEZBSUwgLyBTS0lQJwogICAgICAgIHJlcXVpcmVkOiB0cnVlCiAgICAgICAgdHlwZTogc3RyaW5nCiAgICAgIHN1bW1hcnk6CiAgICAgICAgZGVzY3JpcHRpb246ICfohLHmlY/msYfmgLvmlofmnKzvvIjku4XmlbDlrZfkuI7nirbmgIHvvIzml6DkuKrkurrkv6Hmga/vvIknCiAgICAgICAgcmVxdWlyZWQ6IHRydWUKICAgICAgICB0eXBlOiBzdHJpbmcKICAgICAgZGV0YWlsOgogICAgICAgIGRlc2NyaXB0aW9uOiAn6KGl5YWF5piO57uG77yI5LuF5pWw5a2X5LiO54q25oCB77yM5peg5Liq5Lq65L+h5oGv77yJJwogICAgICAgIHJlcXVpcmVkOiBmYWxzZQogICAgICAgIHR5cGU6IHN0cmluZwogICAgICAgIGRlZmF1bHQ6ICcnCgpqb2JzOgogIG5vdGlmeToKICAgIHJ1bnMtb246IHVidW50dS1sYXRlc3QKICAgIHRpbWVvdXQtbWludXRlczogMTAKICAgIHN0ZXBzOgogICAgICAtIG5hbWU6IOWPkemAgeiEseaVj+axh+aAu+mCruS7tgogICAgICAgIGVudjoKICAgICAgICAgIEFVVEhfQ09ERTogJHt7IHNlY3JldHMuUVFfRU1BSUxfQVVUSF9DT0RFIH19CiAgICAgICAgICBSRVBPUlRfREFURTogJHt7IGlucHV0cy5yZXBvcnRfZGF0ZSB9fQogICAgICAgICAgSk9CX05BTUU6ICR7eyBpbnB1dHMuam9iX25hbWUgfX0KICAgICAgICAgIFNUQVRVUzogJHt7IGlucHV0cy5zdGF0dXMgfX0KICAgICAgICAgIFNVTU1BUlk6ICR7eyBpbnB1dHMuc3VtbWFyeSB9fQogICAgICAgICAgREVUQUlMOiAke3sgaW5wdXRzLmRldGFpbCB9fQogICAgICAgIHJ1bjogfAogICAgICAgICAgcHl0aG9uMyAtIDw8J1BZJwogICAgICAgICAgaW1wb3J0IG9zLCBzbXRwbGliLCBkYXRldGltZQogICAgICAgICAgZnJvbSBlbWFpbC5tZXNzYWdlIGltcG9ydCBFbWFpbE1lc3NhZ2UKCiAgICAgICAgICBjb2RlID0gb3MuZW52aXJvbi5nZXQoIkFVVEhfQ09ERSIsICIiKQogICAgICAgICAgaWYgbm90IGNvZGU6CiAgICAgICAgICAgICAgcmFpc2UgU3lzdGVtRXhpdCgiUVFfRU1BSUxfQVVUSF9DT0RFIOacqumFjee9riIpCgogICAgICAgICAgZGF0ZSA9IG9zLmVudmlyb24uZ2V0KCJSRVBPUlRfREFURSIsICIiKQogICAgICAgICAgam9iID0gb3MuZW52aXJvbi5nZXQoIkpPQl9OQU1FIiwgIiIpCiAgICAgICAgICBzdGF0dXMgPSBvcy5lbnZpcm9uLmdldCgiU1RBVFVTIiwgIiIpCiAgICAgICAgICBzdW1tYXJ5ID0gb3MuZW52aXJvbi5nZXQoIlNVTU1BUlkiLCAiIikKICAgICAgICAgIGRldGFpbCA9IG9zLmVudmlyb24uZ2V0KCJERVRBSUwiLCAiIikKCiAgICAgICAgICBqb2JfY24gPSB7ImRhaWx5X2luY3JlbWVudCI6ICLmr4/ml6Xlop7ph48iLCAiZGFpbHlfc3RhZmYiOiAi5q+P5pel6K6/57qmIn0uZ2V0KGpvYiwgam9iKQogICAgICAgICAgc3RhdHVzX2NuID0geyJTVUNDRVNTIjogIuaIkOWKnyIsICJGQUlMIjogIuWksei0pSIsICJTS0lQIjogIui3s+i/hyJ9LmdldChzdGF0dXMsIHN0YXR1cykKICAgICAgICAgIG1hcmsgPSAiW09LXSIgaWYgc3RhdHVzID09ICJTVUNDRVNTIiBlbHNlICgiW0ZBSUxdIiBpZiBzdGF0dXMgPT0gIkZBSUwiIGVsc2UgIltTS0lQXSIpCgogICAgICAgICAgc3ViamVjdCA9ICIlcyDljY7mmYvljLvnvo7CtyVzICVzIOaVsOaNruaXpeacnyAlcyIgJSAobWFyaywgam9iX2NuLCBzdGF0dXNfY24sIGRhdGUpCgogICAgICAgICAgbGluZXMgPSBbCiAgICAgICAgICAgICAgIuWNjuaZi+WMu+e+juavj+aXpeS7u+WKoeiHquWKqOaxh+aAu++8iOiEseaVj++8iSIsCiAgICAgICAgICAgICAgIiIsCiAgICAgICAgICAgICAgIuaVsOaNruaXpeacn++8miVzIiAlIGRhdGUsCiAgICAgICAgICAgICAgIuS7u+WKoe+8miVz77yIJXPvvIkiICUgKGpvYl9jbiwgam9iKSwKICAgICAgICAgICAgICAi54q25oCB77yaJXMiICUgc3RhdHVzX2NuLAogICAgICAgICAgICAgICIiLAogICAgICAgICAgICAgICLjgJDmsYfmgLvjgJEiLAogICAgICAgICAgICAgIHN1bW1hcnksCiAgICAgICAgICBdCiAgICAgICAgICBpZiBkZXRhaWw6CiAgICAgICAgICAgICAgbGluZXMgKz0gWyIiLCAi44CQ5piO57uG44CRIiwgZGV0YWlsXQogICAgICAgICAgbGluZXMgKz0gWwogICAgICAgICAgICAgICIiLAogICAgICAgICAgICAgICItLS0iLAogICAgICAgICAgICAgICLmnKzpgq7ku7bnlLEgR2l0SHViIEFjdGlvbnMg6Ieq5Yqo5Y+R6YCB77yM5LuF5ZCr6ISx5pWP5rGH5oC75pWw5a2X77yM5LiN5ZCr6aG+5a6i5Liq5Lq65L+h5oGv44CCIiwKICAgICAgICAgICAgICAi5Y+R6YCB5pe26Ze077yaJXPvvIjljJfkuqzml7bpl7TvvIkiICUgZGF0ZXRpbWUuZGF0ZXRpbWUubm93KCkuc3RyZnRpbWUoIiVZLSVtLSVkICVIOiVNOiVTIiksCiAgICAgICAgICBdCiAgICAgICAgICBib2R5ID0gIlxuIi5qb2luKGxpbmVzKQoKICAgICAgICAgIG1zZyA9IEVtYWlsTWVzc2FnZSgpCiAgICAgICAgICBtc2dbIlN1YmplY3QiXSA9IHN1YmplY3QKICAgICAgICAgIG1zZ1siRnJvbSJdID0gIjIzMjg4NzQ2N0BxcS5jb20iCiAgICAgICAgICBtc2dbIlRvIl0gPSAiMjMyODg3NDY3QHFxLmNvbSIKICAgICAgICAgIG1zZy5zZXRfY29udGVudChib2R5LCBjaGFyc2V0PSJ1dGYtOCIpCgogICAgICAgICAgd2l0aCBzbXRwbGliLlNNVFBfU1NMKCJzbXRwLnFxLmNvbSIsIDQ2NSwgdGltZW91dD0yNSkgYXMgczoKICAgICAgICAgICAgICBzLmxvZ2luKCIyMzI4ODc0NjdAcXEuY29tIiwgY29kZSkKICAgICAgICAgICAgICBzLnNlbmRfbWVzc2FnZShtc2cpCiAgICAgICAgICBwcmludCgiU0VOVDoiLCBzdWJqZWN0KQogICAgICAgICAgcHJpbnQoIkJPRFlfQ0hBUlM6IiwgbGVuKGJvZHkpKQogICAgICAgICAgUFkK
+# 华晋医美 · 每日任务脱敏汇总发信（GitHub Actions）
+# 仅 workflow_dispatch 触发，由本地调度器通过 dispatch API 传入脱敏汇总。
+# ⚠ 仓库为 PUBLIC：inputs 会出现在公开的 run 记录中，严禁传入顾客姓名/电话/档案编号。
+#   只允许传：日期、数字、KPI、状态词、错误类别（不含任何个人信息）。
+name: 华晋医美 · 每日任务汇总（脱敏）
+
+on:
+  workflow_dispatch:
+    inputs:
+      report_date:
+        description: '数据日期 YYYY-MM-DD'
+        required: true
+        type: string
+      job_name:
+        description: '任务名 daily_increment / daily_staff'
+        required: true
+        type: string
+      status:
+        description: 'SUCCESS / FAIL / SKIP'
+        required: true
+        type: string
+      summary:
+        description: '脱敏汇总文本（仅数字与状态，无个人信息）'
+        required: true
+        type: string
+      detail:
+        description: '补充明细（仅数字与状态，无个人信息）'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 发送脱敏汇总邮件
+        env:
+          AUTH_CODE: ${{ secrets.QQ_EMAIL_AUTH_CODE }}
+          REPORT_DATE: ${{ inputs.report_date }}
+          JOB_NAME: ${{ inputs.job_name }}
+          STATUS: ${{ inputs.status }}
+          SUMMARY: ${{ inputs.summary }}
+          DETAIL: ${{ inputs.detail }}
+        run: |
+          python3 - <<'PY'
+          import os, smtplib, datetime
+          from email.message import EmailMessage
+
+          code = os.environ.get("AUTH_CODE", "")
+          if not code:
+              raise SystemExit("QQ_EMAIL_AUTH_CODE 未配置")
+
+          date = os.environ.get("REPORT_DATE", "")
+          job = os.environ.get("JOB_NAME", "")
+          status = os.environ.get("STATUS", "")
+          summary = os.environ.get("SUMMARY", "")
+          detail = os.environ.get("DETAIL", "")
+
+          job_cn = {"daily_increment": "每日增量", "daily_staff": "每日访约"}.get(job, job)
+          status_cn = {"SUCCESS": "成功", "FAIL": "失败", "SKIP": "跳过"}.get(status, status)
+          mark = "[OK]" if status == "SUCCESS" else ("[FAIL]" if status == "FAIL" else "[SKIP]")
+
+          subject = "%s 华晋医美·%s %s 数据日期 %s" % (mark, job_cn, status_cn, date)
+
+          lines = [
+              "华晋医美每日任务自动汇总（脱敏）",
+              "",
+              "数据日期：%s" % date,
+              "任务：%s（%s）" % (job_cn, job),
+              "状态：%s" % status_cn,
+              "",
+              "【汇总】",
+              summary,
+          ]
+          if detail:
+              lines += ["", "【明细】", detail]
+          lines += [
+              "",
+              "---",
+              "本邮件由 GitHub Actions 自动发送，仅含脱敏汇总数字，不含顾客个人信息。",
+              "发送时间：%s（北京时间）" % datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+          ]
+          body = "\n".join(lines)
+
+          msg = EmailMessage()
+          msg["Subject"] = subject
+          msg["From"] = "232887467@qq.com"
+          msg["To"] = "232887467@qq.com"
+          msg.set_content(body, charset="utf-8")
+
+          with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=25) as s:
+              s.login("232887467@qq.com", code)
+              s.send_message(msg)
+          print("SENT:", subject)
+          print("BODY_CHARS:", len(body))
+          PY
