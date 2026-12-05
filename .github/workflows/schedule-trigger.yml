@@ -1,13 +1,10 @@
-# 定时触发器 · 调用「股票决策报告（公开版·去持仓）」的 workflow_dispatch
-# 两段式：本工作流只负责定时，发信全部交给 decision-report.yml。
-# 测试点：北京 17:00 / 17:10（不限星期），验证后改为正式时段。
-name: 定时触发器（股票决策报告）
+# 手动备用入口 · 触发「股票决策报告（公开版·去持仓）」发信
+# 定时已改由腾讯云函数 SCF 承担（见本地部署文档）。
+# 本工作流保留 workflow_dispatch：万一云端定时器故障，可在 GitHub 网页点 Run workflow 应急发信。
+name: 手动触发（股票决策报告·备用）
 
 on:
-  schedule:
-    - cron: '0 9 * * *'         # [临时验证] UTC 09:00 = 北京 17:00，验证后删除
-    - cron: '10 9 * * *'        # [临时验证] UTC 09:10 = 北京 17:10，验证后删除
-  workflow_dispatch:            # 手动验证 A→B 链路
+  workflow_dispatch:
 
 permissions:
   actions: write
@@ -18,10 +15,5 @@ jobs:
     steps:
       - name: 触发股票决策报告
         run: |
-          curl -sS -X POST \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/repos/232887467/daily_stock_analysis/actions/workflows/decision-report.yml/dispatches \
-            -d '{"ref":"main"}'
+          curl -sS -X POST             -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}"             -H "Accept: application/vnd.github+json"             -H "X-GitHub-Api-Version: 2022-11-28"             https://api.github.com/repos/232887467/daily_stock_analysis/actions/workflows/decision-report.yml/dispatches             -d '{"ref":"main"}'
           echo "dispatched at $(date -u +%FT%TZ)"
