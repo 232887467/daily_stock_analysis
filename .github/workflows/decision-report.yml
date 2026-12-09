@@ -462,10 +462,14 @@ jobs:
                           break
                   except Exception:
                       break
+              # 【2026-12-09 修正】去重键必须带净额：
+              #   同股同日若金额相同(如江南化工7253.66/7253.66) = 同一笔上榜的重复展示 → 合并；
+              #   同股同日若金额不同(如全筑股份3079.56/1081.79) = 两笔独立记录 → 都要保留。
+              #   旧逻辑按 (code,date) 只留净额绝对值最大者，会误删独立记录(全筑股份少算1081.79万)。
               seen = {}
               for r in recs:
-                  k = (r["code"], r["date"])
-                  if k not in seen or abs(r["net"]) > abs(seen[k]["net"]):
+                  k = (r["code"], r["date"], round(r["net"], 2))
+                  if k not in seen:
                       seen[k] = r
               return list(seen.values())
 
@@ -625,8 +629,13 @@ jobs:
 
               返回 (buys, changed)：
                 · buys    —— 月内只有净买入（持续净买入）的股票；
-                · changed —— 月内既有净买入又有净卖出的股票，带 sell_date/净卖出合计，
+                · changed —— 月内既有净买入又有净卖出的股票，带 sell_date/净卖出合计/
+                              net_total（月内净额合计=买入日净额合计−卖出日净额合计），
                               供"方向变化"分组展示（含完整介入价→现价走势）。
+
+              ⚠ 口径澄清（2026-12-09）：item["net"] 是「净买入为正那些天的净额合计」，
+                 不是「买入金额累计」，列标题勿写成"月内累计买入"以免误解。真正反映
+                 营业部月内态度的数字是 net_total（正负相抵后净额）。
               """
               cutoff = (datetime.date.today() - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
               # 按月内股票代码归集全部记录（含买卖），用于判断方向变化
@@ -656,6 +665,8 @@ jobs:
                       item["sell_last_date"] = max(r["date"] for r in sells)
                       item["sell_times"] = len(sells)
                       item["sell_net"] = sum(abs(_num(r.get("net"))) for r in sells)
+                      # 月内净额合计 = 买入日净额合计 - 卖出日净额合计（正负相抵后的真实净额）
+                      item["net_total"] = item["net"] - item["sell_net"]
                       changed[c] = item
                   else:
                       agg[c] = item
@@ -761,7 +772,9 @@ jobs:
                       n = int(d.get("min_period_n") or 0)
                       n_cell = (str(n) if n >= MIN_PERIOD_N
                                 else f"<span style='color:#d46b08'>{n} ⚠</span>")
-                      h.append(f"<tr><td>{html.escape(d['name'])}</td><td>{d['times']} 次</td>"
+                      # 【2026-12-09 用户要求】选择依据界面用营业部完整名称，下方协作/动态板块仍用简称
+                      dept_label = html.escape(d.get("full_name") or d["name"])
+                      h.append(f"<tr><td title='{dept_label}'>{dept_label}</td><td>{d['times']} 次</td>"
                                f"<td class='{cls(_num(row.get('AVERAGE_INCREASE_1DAY')))}'>{_pct(row.get('AVERAGE_INCREASE_1DAY'))}</td>"
                                f"<td class='{cls(_num(row.get('AVERAGE_INCREASE_3DAY')))}'>{_pct(row.get('AVERAGE_INCREASE_3DAY'))}</td>"
                                f"<td class='{cls(_num(row.get('AVERAGE_INCREASE_5DAY')))}'>{_pct(row.get('AVERAGE_INCREASE_5DAY'))}</td>"
@@ -930,6 +943,9 @@ jobs:
                        "以<b>首次净买入当日收盘</b>作介入价，现价取最新行情。"
                        "按操作方向<b>分两组展示</b>：① 持续净买入（月内只有买入、无净卖出）；"
                        "② 方向变化（月内先买后卖/有买有卖，单独列示供观察，不混入第一组）。"
+                       "<b>方向变化组的净额口径</b>：买入日净额合计=净买入为正那些天的净额之和（非买入金额累计）；"
+                       "卖出日净额合计=净卖出那些天的净额绝对值之和；"
+                       "<b>月内净额合计=买入日净额合计−卖出日净额合计</b>，正负相抵后才是营业部月内真实净额。"
                        "<b>现价/涨跌</b>列中现价为最新行情价、涨跌为当日行情涨跌幅；<b>区间涨跌</b>为介入价→现价累计涨幅，两者口径不同。"
                        "🔥 协同买入/协同卖出表示近一月内该股至少有一次「同一天 ≥2 家目标营业部同向净买入/净卖出」"
                        "（不一定是本行日期），仅为公开数据事实标注；介入价非 T+1 可成交价；"
@@ -951,9 +967,13 @@ jobs:
                       today_cell = "<td>—</td>"
                   extra = ""
                   if changed:
+                      net_total = item.get("net_total", item["net"] - item.get("sell_net", 0))
+                      tot_cls = cls(net_total)   # 红涨绿跌：净额为正红、为负绿
+                      tot_sign = "+" if net_total > 0 else ("-" if net_total < 0 else "")
                       extra = (f"<td style='color:#856404'>首买 {html.escape(item['first_date'])} / "
                                f"卖出 {html.escape(item.get('sell_date',''))}</td>"
-                               f"<td class='down'>-{_fmt_money(item.get('sell_net',0))}</td>")
+                               f"<td class='down'>-{_fmt_money(item.get('sell_net',0))}</td>"
+                               f"<td class='{tot_cls}'><b>{tot_sign}{_fmt_money(abs(net_total))}</b></td>")
                   badges = _coop_badges(item["code"])
                   return (f"<tr><td>{html.escape(item['name'])}({html.escape(item['code'])}) {badges}</td>"
                           f"<td class='up'>+{_fmt_money(item['net'])}</td>"
@@ -987,8 +1007,8 @@ jobs:
                   # ② 方向变化组（先买后卖/有买有卖）——不再剔除，单独展示
                   if changed:
                       h.append("<div style='font-size:13px;font-weight:600;color:#856404;margin:10px 0 2px'>② 方向变化（月内先买后卖 · 单独观察，不混入持续净买入组）</div>")
-                      h.append("<table><tr><th>股票（代码）</th><th>月内累计买入</th><th>买入笔数</th>"
-                               "<th>首买/卖出日</th><th>月内净卖出</th><th>首次介入日</th>"
+                      h.append("<table><tr><th>股票（代码）</th><th>买入日净额合计</th><th>买入笔数</th>"
+                               "<th>首买/卖出日</th><th>卖出日净额合计</th><th>月内净额合计</th><th>首次介入日</th>"
                                "<th>介入价→现价</th><th>区间涨跌</th><th>现价/涨跌</th></tr>")
                       for c in changed[:12]:
                           h.append(_stock_row(c, changed=True))
