@@ -45,6 +45,7 @@ jobs:
             6. 🔥 板块风向          —— 板块涨幅榜（clist 优先，ulist.np 兜底）
             7. 📰 隔夜要闻回顾      —— search-api 新闻标题
             8. 📊 营业部近期动态    —— 协同买入 / 方向调整 / TOP买卖 / 个股区间表现（介入价→现价）
+            9. 💰 近一月净买入股票  —— 入选营业部近30天净买入为正的股票（金额累计/首次介入价→现价/区间涨跌；月内有净卖出=方向变化则整只剔除）
 
           用法：
               python cloud_decision_report.py            # 生成 report.html（不发包）
@@ -604,6 +605,52 @@ jobs:
               }
 
 
+          # ---------------------------------------------------------------- 近一月净买入股票
+          def monthly_net_buys(records, days=30):
+              """入选营业部近一月净买入股票聚合（同股多笔合并）。
+
+              口径（与用户确认的"介入点/现价走势"一致，且避免金额与介入日错配）：
+                · 只取净买入为正（net>0）的记录，日期在最近 days 天内；
+                · 【方向变化过滤】同一股票在月内若出现净卖出（net<0）记录，
+                  视为营业部对该股操作方向有变化，整只股票剔除、不展示（用户 2026-12-09 要求）；
+                · 同一股票多笔：金额为月内累计净买入，笔数记录上榜次数，
+                  介入价取"月内首次净买入当日收盘"（最早日），现价取最新行情；
+                · 按累计净买入降序返回，不设买入信号、不含持仓。
+
+              返回 (buys, changed)：changed 为因方向变化被剔除的股票数（透明标注）。
+              """
+              cutoff = (datetime.date.today() - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
+              # 按月内股票代码归集全部记录（含买卖），用于判断方向变化
+              by_code = {}
+              for r in records or []:
+                  d = str(r.get("date", ""))
+                  if d < cutoff:
+                      continue
+                  c = str(r.get("code", ""))
+                  if not c:
+                      continue
+                  by_code.setdefault(c, []).append(r)
+
+              agg, changed = {}, []
+              for c, rs in by_code.items():
+                  buys = [r for r in rs if _num(r.get("net")) > 0]
+                  sells = [r for r in rs if _num(r.get("net")) < 0]
+                  if not buys:
+                      continue
+                  if sells:                      # 月内出现净卖出 = 方向变化 → 整只剔除
+                      changed.append({"code": c, "name": str(buys[0].get("name") or c),
+                                      "sell_date": min(r["date"] for r in sells),
+                                      "buy_date": min(r["date"] for r in buys)})
+                      continue
+                  first = min(buys, key=lambda r: r["date"])
+                  last = max(buys, key=lambda r: r["date"])
+                  agg[c] = {"code": c, "name": str(first.get("name") or c),
+                            "net": sum(_num(r.get("net")) for r in buys),
+                            "times": len(buys), "first_date": first["date"], "last_date": last["date"]}
+              out = sorted(agg.values(), key=lambda x: -x["net"])
+              return out, changed
+
+
           # ---------------------------------------------------------------- HTML 报告
           def build_html(ctx):
               today = ctx["today"]
@@ -841,6 +888,53 @@ jobs:
                   h.append("</div>")
               h.append("<div class='note'>介入价为上榜当日收盘，非 T+1 可成交价；个股涨跌为公开行情描述，"
                        "不构成涨跌预测或买卖建议。</div></div>")
+
+              # 9. 入选营业部 · 近一月净买入股票（介入价→现价走势）
+              h.append("<div class='sec' style='border-left-color:#cf1322'><h2>💰 入选营业部 · 近一月净买入股票（介入价→现价走势）</h2>")
+              h.append("<div class='note'>口径：近 30 天龙虎榜<b>净买入为正</b>的股票；同一股票多次上榜则金额累计、"
+                       "以<b>首次净买入当日收盘</b>作介入价，现价取最新行情，展示介入价→现价与个股区间涨跌。"
+                       "<b>方向变化过滤</b>：月内若出现净卖出（先买后卖/有买有卖），视为营业部对该股操作方向有变化，"
+                       "整只股票剔除不展示。介入价非 T+1 可成交价；金额为公开数据描述，不产生买入信号、不含持仓。</div>")
+              any_month = False
+              for d in depts:
+                  recs = dept_data.get(d["code"], [])
+                  buys, changed = monthly_net_buys(recs, days=30)
+                  h.append(f"<div class='dept-card'><div class='dept-name'>🏪 {html.escape(d['name'])}"
+                           f"<span class='tag tag-blue'>月内净买入 {len(buys)} 只</span>"
+                           + (f"<span class='tag tag-yellow'>方向变化剔除 {len(changed)} 只</span>" if changed else "")
+                           + "</div>")
+                  if changed:
+                      h.append("<div class='note' style='color:#856404'>方向变化剔除（不展示）：" +
+                               "；".join(f"{html.escape(c['name'])}({html.escape(c['code'])}) "
+                                         f"首买 {c['buy_date']} / 卖出 {c['sell_date']}" for c in changed[:8])
+                               + ("…" if len(changed) > 8 else "") + "</div>")
+                  if not buys:
+                      h.append("<div class='note'>近一月无符合口径（持续净买入）的股票（如实标注，不编造）。</div></div>")
+                      continue
+                  any_month = True
+                  # 控制每家展示数量，避免报告过长；金额降序取前 12
+                  show = buys[:12]
+                  h.append("<table><tr><th>股票（代码）</th><th>月内净买入</th><th>买入笔数</th>"
+                           "<th>首次介入日</th><th>介入价→现价</th><th>个股区间涨跌</th></tr>")
+                  for b in show:
+                      p = interval_perf(b["code"], b["first_date"])
+                      if p and p.get("cur_price"):
+                          px = f"{p['entry_price']:.2f} → {p['cur_price']:.2f}（{p['days']}个交易日）"
+                          chg = f"<td class='{cls(p['stock_chg'])}'>{_pct(p['stock_chg'])}</td>"
+                      else:
+                          px, chg = "—", "<td>—</td>"
+                      h.append(f"<tr><td>{html.escape(b['name'])}({html.escape(b['code'])})</td>"
+                               f"<td class='up'>+{_fmt_money(b['net'])}</td>"
+                               f"<td>{b['times']}</td><td>{html.escape(b['first_date'])}</td>"
+                               f"<td>{px}</td>{chg}</tr>")
+                  h.append("</table>")
+                  if len(buys) > 12:
+                      h.append(f"<div class='note'>按净买入金额展示前 12 只（月内共 {len(buys)} 只）。</div>")
+                  h.append("</div>")
+              if not any_month:
+                  h.append("<div class='note'>本期入选营业部近一月均无净买入为正的股票（如实标注）。</div>")
+              h.append("<div class='note'>介入价为首次净买入当日收盘（非 T+1 可成交价）；区间涨跌为公开行情描述，"
+                       "不含成本与税费，<b>不代表可交易胜率</b>，不构成涨跌预测或买卖建议。</div></div>")
 
               # 免责声明
               h.append("<div class='warning'><b>⚠️ 风险口径：</b>本报告仅为公开信息汇总，不构成投资建议；"
