@@ -1,5 +1,7 @@
-# 股票决策报告（公开版 · 去持仓）· 工作日 09:30 / 11:20 / 14:30 / 18:00 北京时间四时段自动发信
+# 股票决策报告（公开版 · 去持仓）· 由腾讯云定时触发器调用（本文件不含 schedule）
 # 抓东方财富公开数据 → 生成完整决策报告 HTML → QQ 邮箱自寄。
+# 定时由腾讯云 SCF 触发器按北京 09:30 / 11:20 / 14:30 / 17:40 / 18:00 发 dispatch 调用；
+# GitHub Actions 的 schedule 因拥堵/时间不准已移除（2026-12-10），本文件只保留 workflow_dispatch 入口。
 # 红线：不含持仓、不含评分/买卖点位/操作清单/仓位建议/收益预测；不读本地决策引擎。
 # 概率字段标注「描述性统计、非可交易胜率」。营业所选前五仅作候选池排序，不产生买入信号。
 # 密钥：仅需 QQ_EMAIL_AUTH_CODE 一个仓库 Secret。自包含：逻辑内嵌，不依赖仓库其他文件。
@@ -7,13 +9,7 @@
 name: 股票决策报告（公开版·去持仓）
 
 on:
-  schedule:
-    - cron: '30 1 * * 1-5'    # UTC 01:30 = 北京工作日 09:30（早盘）
-    - cron: '20 3 * * 1-5'    # UTC 03:20 = 北京工作日 11:20（早盘尾）
-    - cron: '30 6 * * 1-5'    # UTC 06:30 = 北京工作日 14:30（午盘）
-    - cron: '0 10 * * 1-5'    # UTC 10:00 = 北京工作日 18:00（盘后）
-    - cron: '40 9 * * 1-5'     # [临时验证] UTC 09:40 = 北京工作日 17:40，验证后删除
-  workflow_dispatch:         # 允许手动测试
+  workflow_dispatch:         # 由腾讯云触发器 dispatch 调用；也可手动测试
 
 jobs:
   decision-report:
@@ -615,6 +611,96 @@ jobs:
               }
 
 
+          # ---------------------------------------------------------------- 营业部操作点走势图
+          def build_trade_chart(code, records, width=620, height=172, max_days=70):
+              """营业部介入后股价走势（内联 SVG，纯标准库，邮件客户端可直接显示）。
+
+              · 折线   = 个股日K收盘价（不复权），窗口从「最早操作日」到最新交易日；
+              · 红点   = 净买入日（net>0），绿点 = 净卖出日（net<0）；
+              · 点半径 = 3 + 5.5*sqrt(|净额|/区间最大净额)，金额越大点越大，最小3px最大8.5px；
+              · 橙点   = 区间股价最高点，直接回答"介入后是否有过高点"；
+              · 同日多笔按净额合并；非交易日操作不画点（保留在明细表）。
+              无K线或无操作记录返回空串（不编造）。
+              """
+              kl = fetch_kline(code, days=max_days)
+              if not kl:
+                  return ""
+              ops = {}
+              for r in records or []:
+                  if str(r.get("code", "")) != str(code):
+                      continue
+                  d = str(r.get("date", ""))[:10]
+                  net = _num(r.get("net"))
+                  if not d or abs(net) < 1e-9:
+                      continue
+                  ops[d] = ops.get(d, 0.0) + net
+              if not ops:
+                  return ""
+              first_op = min(ops)
+              ds = sorted(d for d in kl if d >= first_op)
+              if len(ds) < 2:
+                  return ""
+              prices = [kl[d] for d in ds]
+              lo, hi = min(prices), max(prices)
+              span = (hi - lo) or max(hi, 1.0) * 0.01
+              lo -= span * 0.12
+              hi += span * 0.12
+              span = hi - lo
+              L, R, T, B = 46, 14, 22, 24
+              iw, ih = width - L - R, height - T - B
+
+              def X(i):
+                  return L + (i / max(1, len(ds) - 1)) * iw
+
+              def Y(p):
+                  return T + (1 - (p - lo) / span) * ih
+
+              pts = " ".join(f"{X(i):.1f},{Y(p):.1f}" for i, p in enumerate(prices))
+              idx = {d: i for i, d in enumerate(ds)}
+              max_net = max(abs(v) for v in ops.values()) or 1.0
+              parts = [
+                  f"<svg viewBox='0 0 {width} {height}' width='100%' height='{height}' "
+                  f"xmlns='http://www.w3.org/2000/svg' role='img' "
+                  f"aria-label='{html.escape(code)} 营业部介入后股价走势与买卖点'>",
+                  f"<rect x='0' y='0' width='{width}' height='{height}' fill='#fbfcfe' rx='6'/>",
+                  f"<line x1='{L}' y1='{T}' x2='{width-R}' y2='{T}' stroke='#e8edf2'/>",
+                  f"<line x1='{L}' y1='{T+ih/2:.1f}' x2='{width-R}' y2='{T+ih/2:.1f}' stroke='#eef2f6'/>",
+                  f"<line x1='{L}' y1='{T+ih:.1f}' x2='{width-R}' y2='{T+ih:.1f}' stroke='#e8edf2'/>",
+                  f"<text x='3' y='{T+4}' font-size='10' fill='#888'>{hi:.2f}</text>",
+                  f"<text x='3' y='{T+ih+3:.1f}' font-size='10' fill='#888'>{lo:.2f}</text>",
+                  f"<polyline points='{pts}' fill='none' stroke='#1a5fb4' stroke-width='1.6' "
+                  f"stroke-linejoin='round'/>",
+              ]
+              # 区间最高点
+              hi_i = prices.index(max(prices))
+              hx, hy = X(hi_i), Y(prices[hi_i])
+              parts.append(f"<circle cx='{hx:.1f}' cy='{hy:.1f}' r='2.6' fill='#fa8c16'/>")
+              parts.append(f"<text x='{min(hx+7, width-R-70):.1f}' y='{max(hy-7, 11):.1f}' "
+                           f"font-size='10' fill='#d46b08'>高 {max(prices):.2f}</text>")
+              # 买卖操作点：半径按净额，红买绿卖
+              for d in sorted(ops):
+                  net = ops[d]
+                  if d not in idx:
+                      continue
+                  x, y = X(idx[d]), Y(kl[d])
+                  r = 3.0 + 5.5 * math.sqrt(abs(net) / max_net)
+                  color = "#cf1322" if net > 0 else "#389e0d"
+                  action = "买入" if net > 0 else "卖出"
+                  parts.append(
+                      f"<circle cx='{x:.1f}' cy='{y:.1f}' r='{r:.1f}' fill='{color}' fill-opacity='0.9' "
+                      f"stroke='#fff' stroke-width='1'><title>{html.escape(d)} {action} "
+                      f"{_fmt_money(abs(net))}</title></circle>")
+              # 日期刻度（首/中/尾）
+              parts.append(f"<text x='{L}' y='{height-6}' font-size='10' fill='#999'>{ds[0][5:]}</text>")
+              mid = len(ds) // 2
+              parts.append(f"<text x='{X(mid):.1f}' y='{height-6}' font-size='10' fill='#999' "
+                           f"text-anchor='middle'>{ds[mid][5:]}</text>")
+              parts.append(f"<text x='{width-R}' y='{height-6}' font-size='10' fill='#999' "
+                           f"text-anchor='end'>{ds[-1][5:]}</text>")
+              parts.append("</svg>")
+              return "".join(parts)
+
+
           # ---------------------------------------------------------------- 近一月净买入股票
           def monthly_net_buys(records, days=30):
               """入选营业部近一月净买入股票聚合（同股多笔合并）。
@@ -949,10 +1035,17 @@ jobs:
                        "<b>现价/涨跌</b>列中现价为最新行情价、涨跌为当日行情涨跌幅；<b>区间涨跌</b>为介入价→现价累计涨幅，两者口径不同。"
                        "🔥 协同买入/协同卖出表示近一月内该股至少有一次「同一天 ≥2 家目标营业部同向净买入/净卖出」"
                        "（不一定是本行日期），仅为公开数据事实标注；介入价非 T+1 可成交价；"
-                       "金额为公开数据描述，不产生买入信号、不含持仓。</div>")
+                       "金额为公开数据描述，不产生买入信号、不含持仓。</div>"
+                       "<div class='note' style='border-left-color:#cf1322'>📈 <b>走势图读法</b>：每只股票下方折线为日K收盘价（首次操作日起），"
+                       "<span style='color:#cf1322;font-weight:700'>●红点</span>=该营业部净买入日、"
+                       "<span style='color:#389e0d;font-weight:700'>●绿点</span>=净卖出日，"
+                       "<b>点越大表示当日净额越大</b>（按区间最大净额等比缩放）；"
+                       "<span style='color:#d46b08;font-weight:700'>●橙点</span>标注区间股价最高点，便于直观看清介入后是否冲高。"
+                       "同日多笔按净额合并；曲线按日K收盘价逐日连线，仅作直观观察，非精确点位。</div>")
 
-              def _stock_row(item, changed=False):
-                  """生成一行：股票/月内净买入/笔数/首次介入日/介入价→现价/区间涨跌/现价涨跌（同格）。"""
+              def _stock_row(item, changed=False, ops=None):
+                  """生成一行：股票/月内净买入/笔数/首次介入日/介入价→现价/区间涨跌/现价涨跌（同格）。
+                  ops：该营业部原始明细（用于内联走势图标注买卖点），None 则不画图。"""
                   p = interval_perf(item["code"], item["first_date"])
                   if p and p.get("cur_price"):
                       px = f"{p['entry_price']:.2f} → {p['cur_price']:.2f}（{p['days']}个交易日）"
@@ -975,12 +1068,18 @@ jobs:
                                f"<td class='down'>-{_fmt_money(item.get('sell_net',0))}</td>"
                                f"<td class='{tot_cls}'><b>{tot_sign}{_fmt_money(abs(net_total))}</b></td>")
                   badges = _coop_badges(item["code"])
-                  return (f"<tr><td>{html.escape(item['name'])}({html.escape(item['code'])}) {badges}</td>"
-                          f"<td class='up'>+{_fmt_money(item['net'])}</td>"
-                          f"<td>{item['times']}</td>"
-                          + extra +
-                          f"<td>{html.escape(item['first_date'])}</td>"
-                          f"<td>{px}</td>{interval_chg}{today_cell}</tr>")
+                  row = (f"<tr><td>{html.escape(item['name'])}({html.escape(item['code'])}) {badges}</td>"
+                         f"<td class='up'>+{_fmt_money(item['net'])}</td>"
+                         f"<td>{item['times']}</td>"
+                         + extra +
+                         f"<td>{html.escape(item['first_date'])}</td>"
+                         f"<td>{px}</td>{interval_chg}{today_cell}</tr>")
+                  # 营业部操作点走势图：红=净买入日、绿=净卖出日、点大小按净额、橙=区间高点
+                  chart = build_trade_chart(item["code"], ops) if ops is not None else ""
+                  if chart:
+                      ncol = 10 if changed else 7
+                      row += (f"<tr><td colspan='{ncol}' style='padding:0 0 10px 0'>{chart}</td></tr>")
+                  return row
 
               any_month = False
               for d in depts:
@@ -1000,7 +1099,7 @@ jobs:
                       h.append("<table><tr><th>股票（代码）</th><th>月内净买入</th><th>买入笔数</th>"
                                "<th>首次介入日</th><th>介入价→现价</th><th>区间涨跌</th><th>现价/涨跌</th></tr>")
                       for b in buys[:12]:
-                          h.append(_stock_row(b))
+                          h.append(_stock_row(b, ops=recs))
                       h.append("</table>")
                       if len(buys) > 12:
                           h.append(f"<div class='note'>按净买入金额展示前 12 只（本组共 {len(buys)} 只）。</div>")
@@ -1011,7 +1110,7 @@ jobs:
                                "<th>首买/卖出日</th><th>卖出日净额合计</th><th>月内净额合计</th><th>首次介入日</th>"
                                "<th>介入价→现价</th><th>区间涨跌</th><th>现价/涨跌</th></tr>")
                       for c in changed[:12]:
-                          h.append(_stock_row(c, changed=True))
+                          h.append(_stock_row(c, changed=True, ops=recs))
                       h.append("</table>")
                       if len(changed) > 12:
                           h.append(f"<div class='note'>按累计买入金额展示前 12 只（本组共 {len(changed)} 只）。</div>")
